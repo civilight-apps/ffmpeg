@@ -1,0 +1,48 @@
+name: Publish FFmpeg image
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ffmpeg-ghcr
+  cancel-in-progress: true
+
+env:
+  IMAGE: ghcr.io/civilight-apps/ffmpeg
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: docker build --pull --tag "$IMAGE:sha-$GITHUB_SHA" .
+
+      - name: Test FFmpeg and FFprobe
+        run: |
+          media="$(mktemp -d)"
+          trap 'rm -f "$media/tone.wav"; rmdir "$media"' EXIT
+          docker run --rm --volume "$media:/work" "$IMAGE:sha-$GITHUB_SHA" \
+            -hide_banner -loglevel error -f lavfi -i sine=frequency=1000 \
+            -t 0.1 -c:a pcm_s16le tone.wav
+          codec="$(docker run --rm --volume "$media:/work:ro" --entrypoint /usr/sbin/ffprobe \
+            "$IMAGE:sha-$GITHUB_SHA" -v error -select_streams a:0 \
+            -show_entries stream=codec_name -of csv=p=0 tone.wav)"
+          test "$codec" = pcm_s16le
+
+      - name: Push to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:sha-$GITHUB_SHA"
+          docker tag "$IMAGE:sha-$GITHUB_SHA" "$IMAGE:latest"
+          docker push "$IMAGE:latest"
