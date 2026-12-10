@@ -1,10 +1,37 @@
-# FFmpeg
+# FFmpeg on Chimera Linux
 
-Chimera Linux 公式イメージをベースにした FFmpeg CLI コンテナです。GitHub Actions が `main` への push ごとに変換テストを実行し、成功した `linux/amd64` イメージを `ghcr.io/civilight-apps/ffmpeg:latest` と `ghcr.io/civilight-apps/ffmpeg:sha-<コミットSHA>` に配信します。
+Run FFmpeg and FFprobe in a container based on the official Chimera Linux image. The image is available for `linux/amd64` at `ghcr.io/civilight-apps/ffmpeg:latest`. To pin a build, use its `sha-<full-commit-sha>` tag instead of `latest`.
 
-## AppRuntime
+## Run with Docker
 
-`~/.config/apps.yaml` の `apps` に追加します。`$HOME/Videos` をコンテナの作業ディレクトリ `/work` にマウントするため、相対パスで指定したファイルはホストの `$HOME/Videos` に対応します。
+The GHCR package currently requires read access. Sign in and pull it before running the examples:
+
+```sh
+docker login ghcr.io --username YOUR_GITHUB_USERNAME
+docker pull ghcr.io/civilight-apps/ffmpeg:latest
+```
+
+When prompted for a password, use a GitHub personal access token (classic) with the `read:packages` scope. If you use AppRuntime, pull the image into the same Rootless Docker daemon that AppRuntime uses.
+
+From a directory containing `input.mp4`, run:
+
+```sh
+docker run --rm --volume "$PWD:/work" ghcr.io/civilight-apps/ffmpeg:latest \
+  -i input.mp4 -c:v libx264 -c:a aac output.mp4
+```
+
+The image runs `ffmpeg` by default and uses `/work` as its working directory. The bind mount makes `input.mp4` available to the container and keeps `output.mp4` in your current directory.
+
+To inspect the output with FFprobe:
+
+```sh
+docker run --rm --volume "$PWD:/work:ro" --entrypoint /usr/sbin/ffprobe \
+  ghcr.io/civilight-apps/ffmpeg:latest -v error -show_format output.mp4
+```
+
+## Run with AppRuntime
+
+With [AppRuntime](https://github.com/civilight-apps/runtime) and Rootless Docker installed, add the `ffmpeg` entry under `apps` in `~/.config/apps.yaml` (or `$XDG_CONFIG_HOME/apps.yaml` if set):
 
 ```yaml
 apps:
@@ -17,11 +44,7 @@ apps:
 
 ```sh
 app-runtime ffmpeg -version
-app-runtime ffmpeg -i input.mp4 output.webm
+app-runtime ffmpeg -i input.mp4 -c:v libx264 -c:a aac output.mp4
 ```
 
-コマンド名を `ffmpeg` にしたい場合は、`app-runtime` と同じディレクトリに `ffmpeg` というシンボリックリンクを作成します。
-
-## GHCR の公開設定
-
-GHCR の初回配信時、パッケージは既定で非公開になります。AppRuntime から認証なしで取得できるようにするには、初回配信後にパッケージ管理者が [Package settings](https://github.com/orgs/civilight-apps/packages/container/ffmpeg/settings) の **Change visibility** で **Public** を選びます。
+With this configuration, both files are in `$HOME/Videos`. To run it as `ffmpeg` directly, create a symlink named `ffmpeg` next to the `app-runtime` executable in a directory on your `PATH`.
