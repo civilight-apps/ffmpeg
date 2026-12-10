@@ -41,11 +41,32 @@ jobs:
             -show_entries stream=codec_name -of csv=p=0 tone.wav)"
           test "$codec" = pcm_s16le
 
-      - name: Push to GHCR
+      - name: Authenticate to GHCR
+        shell: bash
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE:sha-$GITHUB_SHA"
+          if [ -z "$GHCR_TOKEN" ]; then
+            echo "::error::The workflow did not receive GITHUB_TOKEN"
+            exit 1
+          fi
+          if ! output="$(printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin 2>&1)"; then
+            printf '::error title=GHCR login failed::%s\n' "${output//$'\n'/%0A}"
+            exit 1
+          fi
+
+      - name: Push to GHCR
+        shell: bash
+        run: |
+          push_image() {
+            local output
+            if ! output="$(docker push --quiet "$1" 2>&1)"; then
+              printf '::error title=GHCR push failed::%s\n' "${output//$'\n'/%0A}"
+              return 1
+            fi
+            printf '%s\n' "$output"
+          }
+
+          push_image "$IMAGE:sha-$GITHUB_SHA"
           docker tag "$IMAGE:sha-$GITHUB_SHA" "$IMAGE:latest"
-          docker push "$IMAGE:latest"
+          push_image "$IMAGE:latest"
